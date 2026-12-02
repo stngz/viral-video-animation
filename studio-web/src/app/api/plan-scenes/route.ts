@@ -13,6 +13,7 @@ export async function POST(req: NextRequest) {
       script,
       captions = [],
       durationSec = 60,
+      renderMode = "ai-frames",
       styleId = "cartoon-3d-cel",
       lightingId = "night-lamp",
       references = [],
@@ -22,6 +23,7 @@ export async function POST(req: NextRequest) {
       script: string;
       captions: CaptionChunk[];
       durationSec: number;
+      renderMode?: "ai-frames" | "procedural-3d";
       styleId: StyleLaneId;
       lightingId: LightingMoodId;
       references: VisualReference[];
@@ -93,7 +95,10 @@ Return ONLY valid JSON:
       "cameraMove": "push-in" | "pull-out" | "pan-left" | "pan-right" | "drift-up" | "subtle-float",
       "atmosphere": "warm-dust" | "gold-sparkles" | "night-stars" | "soft-vignette" | "none",
       "transition": "cut" | "crossfade" | "blackout",
-      "blackoutHeadline": ""
+      "blackoutHeadline": "",
+      "sceneTemplate": "desk-crisis" | "corridor-rush" | "spotlight-reveal" | "celebration-dance" | "night-city" | "hero-prop",
+      "characterAction": "working" | "walking" | "surprised" | "celebrating" | "talking" | "waving",
+      "propType": "laptop" | "phone-qr" | "trophy" | "crown" | "chart" | "none"
     }
   ]
 }`,
@@ -125,7 +130,10 @@ Return ONLY valid JSON:
       atmosphere: String(s.atmosphere || "warm-dust"),
       transition: String(s.transition || "crossfade"),
       blackoutHeadline: s.blackoutHeadline ? String(s.blackoutHeadline) : "",
-      status: "planned",
+      sceneTemplate: String(s.sceneTemplate || "spotlight-reveal"),
+      characterAction: String(s.characterAction || "talking"),
+      propType: String(s.propType || "none"),
+      status: renderMode === "procedural-3d" ? "ready" : "planned",
     }));
 
     // Enforce monotonic zero-gap continuity from frame 0 to totalFrames

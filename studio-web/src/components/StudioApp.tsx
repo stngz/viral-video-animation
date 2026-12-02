@@ -34,13 +34,17 @@ import type {
   BrandBrain,
   CameraMoveId,
   CaptionThemeId,
+  CharacterAction3D,
   ChatMessage,
   LightingMoodId,
   MusicMoodId,
   ProjectChat,
+  PropType3D,
   ReferenceItem,
   ReferenceRole,
   RenderJob,
+  RenderModeId,
+  SceneTemplate3D,
   StoryboardScene,
   StyleLaneId,
   TextureSwatch,
@@ -638,6 +642,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
           script: activeChat.script,
           captions: activeChat.captions,
           durationSec: activeChat.audioDurationSec || Math.max(30, Math.round(wordCount / 2.35)),
+          renderMode: activeChat.renderMode || "ai-frames",
           styleId: activeChat.styleId,
           lightingId: activeChat.lightingId,
           references: activeRefs,
@@ -725,13 +730,21 @@ export const StudioApp: React.FC<StudioAppProps> = ({
     showToast("All storyboard frames generated — hit Play on the right to preview with your voiceover.");
   };
 
-  // Queue Local Laptop Render Job (with generated scenes + voiceover WAV + captions!)
+  // Queue Local Laptop Render Job (supports BOTH AI Frames & $0 Procedural 3D Remotion!)
   const handleQueueRender = async () => {
     if (!activeChat?.script.trim() || queueing) return;
-    const readyCount = activeChat.scenes.filter((s) => Boolean(s.imageDataUrl)).length;
+    const mode: RenderModeId = activeChat.renderMode || "ai-frames";
+    const readyCount =
+      mode === "procedural-3d"
+        ? activeChat.scenes.length
+        : activeChat.scenes.filter((s) => Boolean(s.imageDataUrl)).length;
     if (readyCount === 0) {
       setTab("scenes");
-      showToast('Plan and generate your scene frames in the "Scenes" tab before queueing a render.');
+      showToast(
+        mode === "procedural-3d"
+          ? 'Click "Plan scenes" in the Scenes tab before queueing your Procedural 3D Remotion render.'
+          : 'Plan and generate (or upload) your scene frames in the Scenes tab—or switch to "Procedural 3D ($0)"—before queueing.'
+      );
       return;
     }
     setQueueing(true);
@@ -744,6 +757,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
           projectName: activeBrand.name,
           chatId: activeChat.id,
           title: activeChat.title,
+          renderMode: mode,
           styleId: activeChat.styleId,
           lightingId: activeChat.lightingId,
           captionTheme: activeChat.captionTheme,
@@ -758,13 +772,18 @@ export const StudioApp: React.FC<StudioAppProps> = ({
           captions: activeChat.captions,
           scenes: activeChat.scenes,
           audioDataUrl: activeChat.audioDataUrl,
+          wallTexture,
+          floorTexture,
+          accentTexture,
         }),
       });
       const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error || "Could not queue job");
       await refreshJobs();
       setTab("queue");
-      showToast(`Queued ${data.job.id} (${readyCount} scenes + ${activeChat.voice} audio) for local Full HD render.`);
+      showToast(
+        `Queued ${data.job.id} (${readyCount} ${mode === "procedural-3d" ? "Procedural 3D" : "AI"} scenes + ${activeChat.voice} audio) for Remotion render.`
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to queue render.");
     } finally {
@@ -772,12 +791,27 @@ export const StudioApp: React.FC<StudioAppProps> = ({
     }
   };
 
+  const handleDownloadJobJson = (job: RenderJob) => {
+    const blob = new Blob([JSON.stringify(job, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${job.id}_job.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded ${job.id}_job.json — drop into studio-web/data/jobs/${job.id}/job.json and run npm.cmd run worker.`);
+  };
+
   const wordCount = useMemo(() => {
     const clean = (activeChat?.script || "").replace(/<[^>]+>/g, " ").trim();
     return clean ? clean.split(/\s+/).length : 0;
   }, [activeChat?.script]);
   const estSec = Math.round(wordCount / 2.35);
-  const readySceneCount = (activeChat?.scenes || []).filter((s) => Boolean(s.imageDataUrl)).length;
+  const activeRenderMode: RenderModeId = activeChat?.renderMode || "ai-frames";
+  const readySceneCount =
+    activeRenderMode === "procedural-3d"
+      ? (activeChat?.scenes || []).length
+      : (activeChat?.scenes || []).filter((s) => Boolean(s.imageDataUrl)).length;
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[var(--bg)] text-[var(--ink)]">
@@ -1296,13 +1330,55 @@ export const StudioApp: React.FC<StudioAppProps> = ({
                     Storyboard scenes
                   </h2>
                   <p className="mt-0.5 text-[13px] text-[var(--muted)]">
-                    {activeRefs.length > 0
-                      ? `Locked to ${activeRefs.length} active reference sheet(s): ${activeRefs.map((r) => r.name).join(", ")}`
-                      : "Tip: upload style, character, or set references on the right to lock visual consistency."}
+                    {activeRenderMode === "procedural-3d"
+                      ? "Procedural 3D Mode ($0 forever): Three.js + Remotion builds every room, character action, prop & camera move locally."
+                      : activeRefs.length > 0
+                        ? `AI Frames Mode (Vercel AI Gateway + Google Flow upload) · Locked to ${activeRefs.length} reference(s).`
+                        : "AI Frames Mode: uses Vercel AI Gateway 1-click generation or Copy prompt + Upload frame (Google Flow)."}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Render Engine Mode Switcher: AI Frames vs Procedural 3D ($0) */}
+                  <div className="flex items-center rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-0.5 text-[12px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateActiveChat({ renderMode: "ai-frames" });
+                        setStageMode("storyboard");
+                      }}
+                      className={`studio-btn rounded-[8px] px-2.5 py-1.5 ${
+                        activeRenderMode === "ai-frames"
+                          ? "bg-[var(--surface-hover)] font-medium text-[var(--ink)]"
+                          : "text-[var(--muted)]"
+                      }`}
+                    >
+                      AI Frames
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateActiveChat({
+                          renderMode: "procedural-3d",
+                          scenes: (activeChat?.scenes || []).map((s) => ({
+                            ...s,
+                            status: "ready",
+                            error: undefined,
+                          })),
+                        });
+                        setStageMode("sandbox-3d");
+                        showToast("Switched to Procedural 3D Mode ($0) — Remotion Three.js renders all scenes locally!");
+                      }}
+                      className={`studio-btn rounded-[8px] px-2.5 py-1.5 ${
+                        activeRenderMode === "procedural-3d"
+                          ? "bg-[var(--accent)] font-medium text-[var(--accent-ink)]"
+                          : "text-[var(--muted)]"
+                      }`}
+                    >
+                      Procedural 3D ($0)
+                    </button>
+                  </div>
+
                   <button
                     type="button"
                     disabled={planningScenes || !activeChat?.script.trim()}
@@ -1313,7 +1389,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
                     {planningScenes ? "Planning..." : activeChat?.scenes.length ? "Re-plan scenes" : "Plan scenes"}
                   </button>
 
-                  {activeChat?.scenes.length > 0 && (
+                  {activeChat?.scenes.length > 0 && activeRenderMode === "ai-frames" && (
                     <button
                       type="button"
                       disabled={generatingAllScenes}
@@ -1381,7 +1457,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
                       key={sc.id}
                       onClick={() => {
                         setSelectedSceneIdx(idx);
-                        setStageMode("storyboard");
+                        setStageMode(activeRenderMode === "procedural-3d" ? "sandbox-3d" : "storyboard");
                       }}
                       className={`flex gap-4 rounded-[12px] border bg-[var(--surface)] p-3.5 transition-colors ${
                         selectedSceneIdx === idx
@@ -1398,6 +1474,15 @@ export const StudioApp: React.FC<StudioAppProps> = ({
                             alt={sc.title}
                             className="h-full w-full object-cover"
                           />
+                        ) : activeRenderMode === "procedural-3d" ? (
+                          <div className="flex h-full flex-col items-center justify-center gap-1 bg-gradient-to-b from-white/[0.06] to-transparent px-2 text-center">
+                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                              3D READY
+                            </span>
+                            <span className="text-[10px] leading-tight text-[var(--muted)]">
+                              {(sc.sceneTemplate || "spotlight-reveal").replace("-", " ")}
+                            </span>
+                          </div>
                         ) : (
                           <div className="flex h-full items-center justify-center px-2 text-center text-[11px] text-[var(--muted)]">
                             {sc.status === "generating" ? "Rendering..." : `Shot ${idx + 1}`}
@@ -1535,6 +1620,59 @@ export const StudioApp: React.FC<StudioAppProps> = ({
                             <option value="none">No particles</option>
                           </select>
 
+                          {activeRenderMode === "procedural-3d" && (
+                            <>
+                              <select
+                                value={sc.sceneTemplate || "spotlight-reveal"}
+                                onChange={(e) => {
+                                  const next = [...activeChat.scenes];
+                                  next[idx] = { ...next[idx], sceneTemplate: e.target.value as SceneTemplate3D };
+                                  updateActiveChat({ scenes: next });
+                                }}
+                                className="rounded-[6px] border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[var(--ink)]"
+                              >
+                                <option value="desk-crisis">3D Set: Desk Crisis</option>
+                                <option value="corridor-rush">3D Set: Corridor Rush</option>
+                                <option value="spotlight-reveal">3D Set: Spotlight Reveal</option>
+                                <option value="celebration-dance">3D Set: Celebration Dance</option>
+                                <option value="night-city">3D Set: Night Skyline</option>
+                                <option value="hero-prop">3D Set: Hero Prop</option>
+                              </select>
+                              <select
+                                value={sc.characterAction || "talking"}
+                                onChange={(e) => {
+                                  const next = [...activeChat.scenes];
+                                  next[idx] = { ...next[idx], characterAction: e.target.value as CharacterAction3D };
+                                  updateActiveChat({ scenes: next });
+                                }}
+                                className="rounded-[6px] border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[var(--ink)]"
+                              >
+                                <option value="working">Action: Working</option>
+                                <option value="walking">Action: Walking</option>
+                                <option value="surprised">Action: Surprised</option>
+                                <option value="celebrating">Action: Celebrating / Dance</option>
+                                <option value="talking">Action: Talking</option>
+                                <option value="waving">Action: Waving</option>
+                              </select>
+                              <select
+                                value={sc.propType || "none"}
+                                onChange={(e) => {
+                                  const next = [...activeChat.scenes];
+                                  next[idx] = { ...next[idx], propType: e.target.value as PropType3D };
+                                  updateActiveChat({ scenes: next });
+                                }}
+                                className="rounded-[6px] border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[var(--ink)]"
+                              >
+                                <option value="laptop">Prop: Laptop</option>
+                                <option value="phone-qr">Prop: Phone / QR</option>
+                                <option value="crown">Prop: Golden Crown</option>
+                                <option value="chart">Prop: Growth Chart</option>
+                                <option value="trophy">Prop: Trophy</option>
+                                <option value="none">Prop: None</option>
+                              </select>
+                            </>
+                          )}
+
                           <input
                             value={sc.blackoutHeadline || ""}
                             onChange={(e) => {
@@ -1621,30 +1759,40 @@ export const StudioApp: React.FC<StudioAppProps> = ({
                             </span>
                           </div>
                           <div className="mt-1 tabular-nums text-[12px] text-[var(--muted)]">
-                            {job.projectName} · {job.scenes?.length || 0} scenes · {job.voice} ({job.durationSec}s) · {job.musicMood || "warm-piano"}
+                            {job.projectName} · {job.renderMode === "procedural-3d" ? "Procedural 3D (Remotion)" : "AI Frames"} · {job.scenes?.length || 0} scenes · {job.voice} ({job.durationSec}s) · {job.musicMood || "warm-piano"}
                           </div>
                         </div>
 
-                        {job.status === "done" && (
-                          <div className="flex shrink-0 items-center gap-2">
-                            <a
-                              href={`/api/renders/${job.id}/${job.id}_1080p.mp4`}
-                              download={`${job.id}_1080p.mp4`}
-                              className="studio-btn inline-flex items-center gap-1.5 rounded-[8px] bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent-ink)]"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              1080p HD
-                            </a>
-                            <a
-                              href={`/api/renders/${job.id}/${job.id}_whatsapp.mp4`}
-                              download={`${job.id}_whatsapp.mp4`}
-                              className="studio-btn inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] px-3 py-1.5 text-[12px] text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              WhatsApp
-                            </a>
-                          </div>
-                        )}
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadJobJson(job)}
+                            className="studio-btn inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--border)] px-2.5 py-1.5 text-[12px] text-[var(--muted)] hover:text-[var(--ink)]"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Job JSON
+                          </button>
+                          {job.status === "done" && (
+                            <>
+                              <a
+                                href={`/api/renders/${job.id}/${job.id}_1080p.mp4`}
+                                download={`${job.id}_1080p.mp4`}
+                                className="studio-btn inline-flex items-center gap-1.5 rounded-[8px] bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent-ink)]"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                1080p HD
+                              </a>
+                              <a
+                                href={`/api/renders/${job.id}/${job.id}_whatsapp.mp4`}
+                                download={`${job.id}_whatsapp.mp4`}
+                                className="studio-btn inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--border-strong)] px-3 py-1.5 text-[12px] text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                WhatsApp
+                              </a>
+                            </>
+                          )}
+                        </div>
                       </div>
 
                       {job.status === "done" && (
@@ -1733,6 +1881,11 @@ export const StudioApp: React.FC<StudioAppProps> = ({
               wallTexture={wallTexture}
               floorTexture={floorTexture}
               accentTexture={accentTexture}
+              activeScene={
+                typeof selectedSceneIdx === "number"
+                  ? activeChat?.scenes?.[selectedSceneIdx]
+                  : activeChat?.scenes?.[0]
+              }
               sampleCaption={activeChat?.captions[0]}
             />
           )}

@@ -8,6 +8,7 @@ import type {
   CaptionChunk,
   CaptionThemeId,
   LightingMoodId,
+  StoryboardScene,
   StyleLaneId,
   TextureSwatch,
 } from "@/lib/types";
@@ -21,6 +22,7 @@ interface LiveStage3DProps {
   floorTexture: TextureSwatch;
   accentTexture: TextureSwatch;
   sampleCaption?: CaptionChunk;
+  activeScene?: StoryboardScene;
 }
 
 type StageCameraView = "room" | "desk" | "hq";
@@ -157,6 +159,7 @@ export const LiveStage3D: React.FC<LiveStage3DProps> = ({
   floorTexture,
   accentTexture,
   sampleCaption,
+  activeScene,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<StageCameraView>("room");
@@ -429,10 +432,20 @@ export const LiveStage3D: React.FC<LiveStage3DProps> = ({
     oldCard?.dispose();
   }, [brand, styleId, lightingId, wallTexture, floorTexture, accentTexture]);
 
-  // Camera view selector
+  // Camera view selector (also reacts to activeScene template in Procedural 3D mode!)
   useEffect(() => {
     const r = sceneRefs.current;
     if (!r) return;
+    if (activeScene?.sceneTemplate === "desk-crisis" || activeScene?.sceneTemplate === "hero-prop") {
+      r.targetCam.pos.set(0.65, 1.32, 1.32);
+      r.targetCam.look.set(0.18, 1.12, -0.35);
+      return;
+    }
+    if (activeScene?.sceneTemplate === "corridor-rush" || activeScene?.sceneTemplate === "night-city") {
+      r.targetCam.pos.set(-1.35, 1.65, 2.35);
+      r.targetCam.look.set(-0.2, 1.35, -0.5);
+      return;
+    }
     if (view === "room") {
       r.targetCam.pos.set(0.35, 1.48, 2.55);
       r.targetCam.look.set(-0.08, 1.24, -0.45);
@@ -443,10 +456,11 @@ export const LiveStage3D: React.FC<LiveStage3DProps> = ({
       r.targetCam.pos.set(-1.35, 1.65, 2.35);
       r.targetCam.look.set(-0.2, 1.35, -0.5);
     }
-  }, [view]);
+  }, [view, activeScene?.sceneTemplate, activeScene?.index]);
 
-  const captionText = sampleCaption?.text || "ONE QR CARD. EVERY SHIFT SYNCED.";
-  const captionAccent = sampleCaption?.accent || "QR CARD";
+  const captionText =
+    activeScene?.narrationBeat || sampleCaption?.text || "ONE QR CARD. EVERY SHIFT SYNCED.";
+  const captionAccent = activeScene?.narrationBeat ? "" : sampleCaption?.accent || "QR CARD";
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -484,6 +498,13 @@ export const LiveStage3D: React.FC<LiveStage3DProps> = ({
         <div className="pointer-events-none absolute top-3 left-3 text-[12px] font-medium tracking-wide text-white/90 drop-shadow">
           {brand.name.toLowerCase()}
         </div>
+
+        {/* Active 3D scene choreography badge */}
+        {activeScene && (
+          <div className="pointer-events-none absolute top-3 right-3 rounded-md bg-black/65 px-2 py-0.5 text-[10px] font-medium text-emerald-300 backdrop-blur-sm">
+            Shot {activeScene.index} · {(activeScene.sceneTemplate || "3d").replace("-", " ")}
+          </div>
+        )}
 
         {/* Live caption theme preview */}
         {captionTheme !== "clean-capcut" && (

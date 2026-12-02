@@ -103,6 +103,7 @@ export async function POST(req: NextRequest) {
       fps,
       totalFrames,
       durationSec,
+      renderMode: (rest.renderMode as RenderJob["renderMode"]) || "ai-frames",
       styleId: (rest.styleId as RenderJob["styleId"]) || "claymation-miniature",
       lightingId: (rest.lightingId as RenderJob["lightingId"]) || "night-lamp",
       captionTheme: (rest.captionTheme as RenderJob["captionTheme"]) || "editorial-serif",
@@ -119,6 +120,9 @@ export async function POST(req: NextRequest) {
       script: String(rest.script || ""),
       captions: (rest.captions as RenderJob["captions"]) || [],
       scenes: savedScenes,
+      wallTexture: rest.wallTexture as RenderJob["wallTexture"],
+      floorTexture: rest.floorTexture as RenderJob["floorTexture"],
+      accentTexture: rest.accentTexture as RenderJob["accentTexture"],
     };
 
     if (isWritableLocal()) {

@@ -54,6 +54,9 @@ export function processJob(jobFile) {
     fs.mkdirSync(outDir, { recursive: true });
     fs.mkdirSync(jobPublicDir, { recursive: true });
 
+    const isProcedural3D = job.renderMode === "procedural-3d";
+    const compositionId = isProcedural3D ? "StudioJob3D" : "StudioJobShort";
+
     // 1. Copy all generated scene images (+ optional poster & brand crest logo) into Remotion public/studiojob/<jobId>/
     const scenesSrcDir = path.join(jobFolder, "scenes");
     let brandLogoRelPath = "";
@@ -87,29 +90,34 @@ export function processJob(jobFile) {
         atmosphere: sc.atmosphere || "warm-dust",
         transition: sc.transition || "crossfade",
         blackoutHeadline: sc.blackoutHeadline || "",
+        sceneTemplate: sc.sceneTemplate || "spotlight-reveal",
+        characterAction: sc.characterAction || "talking",
+        propType: sc.propType || "none",
       });
     }
 
-    if (remotionScenes.filter((s) => s.imageRelPath).length === 0) {
-      throw new Error("No generated scene images found in job folder. Generate scenes in the Scenes tab first.");
+    if (!isProcedural3D && remotionScenes.filter((s) => s.imageRelPath).length === 0) {
+      throw new Error("No generated scene images found in job folder. Generate scenes in the Scenes tab or switch to Procedural 3D ($0) mode.");
     }
 
-    // 2. Build contact sheet of all scene frames for instant visual QA
-    const sheetImgs = remotionScenes
-      .filter((s) => s.imageRelPath)
-      .map((s) => path.join(jobPublicDir, path.basename(s.imageRelPath)));
-    const sheetList = path.join(outDir, "sheet_list.txt");
-    fs.writeFileSync(
-      sheetList,
-      sheetImgs.map((p) => `file '${p.replace(/\\/g, "/")}'`).join("\n")
-    );
+    // 2. Build contact sheet of scene images for AI Frames mode (Procedural 3D builds it from rendered MP4 below)
     const contactSheetPath = path.join(outDir, "contact_sheet.jpg");
-    const cols = Math.min(4, sheetImgs.length);
-    const rows = Math.ceil(sheetImgs.length / cols);
-    execSync(
-      `ffmpeg -y -f concat -safe 0 -i "${sheetList}" -vf "scale=270:480,tile=${cols}x${rows}:padding=6:color=#0e1420" -frames:v 1 -q:v 3 "${contactSheetPath}"`,
-      { stdio: "pipe" }
-    );
+    if (!isProcedural3D) {
+      const sheetImgs = remotionScenes
+        .filter((s) => s.imageRelPath)
+        .map((s) => path.join(jobPublicDir, path.basename(s.imageRelPath)));
+      const sheetList = path.join(outDir, "sheet_list.txt");
+      fs.writeFileSync(
+        sheetList,
+        sheetImgs.map((p) => `file '${p.replace(/\\/g, "/")}'`).join("\n")
+      );
+      const cols = Math.min(4, sheetImgs.length);
+      const rows = Math.ceil(sheetImgs.length / cols);
+      execSync(
+        `ffmpeg -y -f concat -safe 0 -i "${sheetList}" -vf "scale=270:480,tile=${cols}x${rows}:padding=6:color=#0e1420" -frames:v 1 -q:v 3 "${contactSheetPath}"`,
+        { stdio: "pipe" }
+      );
+    }
 
     // 3. Synthesize 48 kHz Stereo Score + SFX mixed under untouched voice.wav
     const voiceWavPath = path.join(jobFolder, "voice.wav");
@@ -137,12 +145,17 @@ export function processJob(jobFile) {
       brandLogoRelPath: brandLogoRelPath || undefined,
       fps: job.fps || 30,
       totalFrames,
+      styleId: job.styleId || "cartoon-3d-cel",
+      lightingId: job.lightingId || "night-lamp",
       captionTheme: job.captionTheme || "editorial-serif",
       brandPalette: job.brandPalette || {
         primary: "#13233A",
         accent: "#C9A55C",
         paper: "#FFF8EC",
       },
+      wallTexture: job.wallTexture,
+      floorTexture: job.floorTexture,
+      accentTexture: job.accentTexture,
       endCardStartF,
       endCardHeadline: job.endCardHeadline || job.projectName,
       endCardSubline: job.endCardSubline || "",
@@ -154,9 +167,9 @@ export function processJob(jobFile) {
     };
     fs.writeFileSync(propsFile, JSON.stringify(remotionProps, null, 2));
 
-    // 5. Bundle & Render Full HD 1080x1920 via Remotion StudioJobShort
+    // 5. Bundle & Render Full HD 1080x1920 via Remotion (StudioJob3D or StudioJobShort)
     const env = { ...process.env, TEMP: tmpDir, TMP: tmpDir };
-    console.log("=== Bundling Remotion studio with job scenes ===");
+    console.log(`=== Bundling Remotion studio (${compositionId}) ===`);
     execSync(`npx.cmd remotion bundle src/index.ts --out-dir "${bundleDir}"`, {
       cwd: studioDir,
       env,
@@ -167,9 +180,9 @@ export function processJob(jobFile) {
     const fullHdMp4 = path.join(outDir, `${job.id}_1080p.mp4`);
     const whatsappMp4 = path.join(outDir, `${job.id}_whatsapp.mp4`);
 
-    console.log(`=== Rendering ${totalFrames} frames (1080x1920, 30 fps, CRF 16) ===`);
+    console.log(`=== Rendering ${totalFrames} frames via ${compositionId} (1080x1920, 30 fps, CRF 16) ===`);
     execSync(
-      `npx.cmd remotion render "${bundleDir}" StudioJobShort "${silentMp4}" --props="${propsFile}" --codec=h264 --crf=16 --scale=1.0 --concurrency=3 --gl=angle --image-format=jpeg --jpeg-quality=92`,
+      `npx.cmd remotion render "${bundleDir}" ${compositionId} "${silentMp4}" --props="${propsFile}" --codec=h264 --crf=16 --scale=1.0 --concurrency=3 --gl=angle --image-format=jpeg --jpeg-quality=92`,
       { cwd: studioDir, env, stdio: "inherit" }
     );
 
@@ -182,6 +195,14 @@ export function processJob(jobFile) {
       `ffmpeg -y -i "${fullHdMp4}" -vf "scale=720:1280" -c:v libx264 -pix_fmt yuv420p -crf 24 -preset medium -c:a aac -b:a 128k -movflags +faststart "${whatsappMp4}"`,
       { stdio: "inherit" }
     );
+    if (isProcedural3D) {
+      const stepF = Math.max(1, Math.floor(totalFrames / 8));
+      const picks = Array.from({ length: 8 }, (_, k) => `eq(n\\,${Math.min(totalFrames - 5, k * stepF + 10)})`).join("+");
+      execSync(
+        `ffmpeg -y -i "${fullHdMp4}" -vf "select='${picks}',scale=270:480,tile=4x2:padding=6:color=#0e1420" -fps_mode vfr -frames:v 1 -q:v 3 "${contactSheetPath}"`,
+        { stdio: "pipe" }
+      );
+    }
 
     // 7. Clean temporary bundle & public copy so disk stays lean
     fs.rmSync(bundleDir, { recursive: true, force: true });

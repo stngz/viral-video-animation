@@ -6,6 +6,26 @@ export type StyleLaneId =
   | "luxury-keynote"
   | "paper-cutout";
 
+export type RenderModeId = "ai-frames" | "procedural-3d";
+
+export type SceneTemplate3D =
+  | "desk-crisis"
+  | "corridor-rush"
+  | "spotlight-reveal"
+  | "celebration-dance"
+  | "night-city"
+  | "hero-prop";
+
+export type CharacterAction3D =
+  | "working"
+  | "walking"
+  | "surprised"
+  | "celebrating"
+  | "talking"
+  | "waving";
+
+export type PropType3D = "laptop" | "phone-qr" | "trophy" | "crown" | "chart" | "none";
+
 export type LightingMoodId =
   | "night-lamp"
   | "golden-hour"
@@ -139,6 +159,9 @@ export interface StoryboardScene {
   atmosphere: AtmosphereId;
   transition: "cut" | "crossfade" | "blackout";
   blackoutHeadline?: string;
+  sceneTemplate?: SceneTemplate3D;
+  characterAction?: CharacterAction3D;
+  propType?: PropType3D;
   imageDataUrl?: string;
   imageFile?: string;
   status: "planned" | "generating" | "ready" | "error";
@@ -172,6 +195,7 @@ export interface ProjectChat {
   endCardHeadline: string;
   endCardSubline: string;
   endCardCta: string;
+  renderMode?: RenderModeId;
   styleId: StyleLaneId;
   lightingId: LightingMoodId;
   captionTheme: CaptionThemeId;
@@ -192,6 +216,7 @@ export interface RenderJob {
   fps: number;
   totalFrames: number;
   durationSec: number;
+  renderMode?: RenderModeId;
   styleId: StyleLaneId;
   lightingId: LightingMoodId;
   captionTheme: CaptionThemeId;
