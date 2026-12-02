@@ -58,12 +58,13 @@ HOW TO RESPOND:
     }));
 
     const { model, json } = await callGeminiWithFallback(
-      ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"],
+      ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash"],
       {
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents,
         generationConfig: { temperature: 0.7 },
-      }
+      },
+      18_000
     );
 
     const rawText: string =

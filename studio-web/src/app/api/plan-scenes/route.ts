@@ -100,14 +100,15 @@ Return ONLY valid JSON:
     });
 
     const { model, json } = await callGeminiWithFallback(
-      ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"],
+      ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash"],
       {
         contents: [{ parts }],
         generationConfig: {
           responseMimeType: "application/json",
           temperature: 0.35,
         },
-      }
+      },
+      25_000
     );
 
     const parsed = JSON.parse(json?.candidates?.[0]?.content?.parts?.[0]?.text || "{}");

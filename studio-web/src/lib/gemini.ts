@@ -25,26 +25,39 @@ export function getGeminiApiKey(): string {
 
 export async function callGeminiWithFallback(
   models: string[],
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  timeoutMs = 18_000
 ) {
   const apiKey = getGeminiApiKey();
   let lastError = "";
   for (const model of models) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      const json = await res.json();
-      return { model, json };
-    }
-    const errText = await res.text();
-    lastError = `${model} (${res.status}): ${errText.slice(0, 260)}`;
-    // Retry on 503/429/404 model unavailability
-    if (![404, 429, 500, 503].includes(res.status)) {
-      throw new Error(lastError);
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        return { model, json };
+      }
+      const errText = await res.text();
+      lastError = `${model} (${res.status}): ${errText.slice(0, 260)}`;
+      // Retry on 404/429/5xx model unavailability or high-demand spikes
+      if (![404, 429, 500, 502, 503, 504].includes(res.status)) {
+        throw new Error(lastError);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTimeout =
+        err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError" || /timeout|aborted/i.test(msg));
+      if (isTimeout) {
+        lastError = `${model}: timed out after ${Math.round(timeoutMs / 1000)}s`;
+        continue;
+      }
+      throw err;
     }
   }
   throw new Error(`Gemini request failed across fallback models: ${lastError}`);

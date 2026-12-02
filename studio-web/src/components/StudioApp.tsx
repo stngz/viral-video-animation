@@ -75,6 +75,20 @@ const STARTER_SHIFT_SCRIPT = `<tense> Ten at night. Room four needs fresh towels
 
 <confident> Stop losing five-star stays in WhatsApp. Visit shekin dot app, or comment DEMO to try it on your own phone.`;
 
+/** Parse JSON safely so non-JSON platform errors (e.g. timeouts) still produce a clean message */
+async function safeJson(res: Response): Promise<Record<string, any>> {
+  const txt = await res.text();
+  try {
+    return txt ? JSON.parse(txt) : {};
+  } catch {
+    return {
+      error: res.ok
+        ? "Unexpected non-JSON response from server."
+        : `Server returned HTTP ${res.status}: ${txt.slice(0, 140).trim() || "Request timed out — please retry."}`,
+    };
+  }
+}
+
 /** Compress uploaded reference images client-side so multiple references stay crisp & fast */
 async function compressImageFile(file: File, maxDim = 1080): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -262,7 +276,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
     try {
       const res = await fetch("/api/jobs");
       if (res.ok) {
-        const data = await res.json();
+        const data = await safeJson(res);
         setJobs(data.jobs || []);
       }
     } catch {}
@@ -407,7 +421,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: "image", imageDataUrl: added[0].imageUrl }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (res.ok && data.analysis) {
         updateActiveChat({
           messages: [
@@ -479,7 +493,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
           currentScript: activeChat.script,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error || "Director request failed");
 
       updateActiveChat({
@@ -522,7 +536,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: "youtube", youtubeUrl: ytInput.trim() }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error || "YouTube analysis failed");
 
       const refItem: ReferenceItem = {
@@ -572,7 +586,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
           stylePrompt: activeChat.voiceStylePrompt,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error || "TTS failed");
       updateActiveChat({
         audioDataUrl: data.audioDataUrl,
@@ -600,7 +614,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
           durationSec: activeChat.audioDurationSec || 55,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error || "Alignment failed");
       updateActiveChat({ captions: data.captions || [] });
       showToast(`Synced ${(data.captions || []).length} caption chunks — ready to plan scenes.`);
@@ -630,7 +644,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
           targetSceneCount: 12,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error || "Scene planning failed");
       updateActiveChat({
         scenes: data.scenes || [],
@@ -682,7 +696,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
           sceneIndex: sceneIdx + 1,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error || "Scene image generation failed");
       mark({ status: "ready", imageDataUrl: data.imageDataUrl });
       setStageMode("storyboard");
@@ -746,7 +760,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
           audioDataUrl: activeChat.audioDataUrl,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error || "Could not queue job");
       await refreshJobs();
       setTab("queue");

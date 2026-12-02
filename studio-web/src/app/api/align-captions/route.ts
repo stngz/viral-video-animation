@@ -34,7 +34,7 @@ Rules:
 - Timestamps must be monotonic and tightly synced to the actual spoken audio.`;
 
     const { json } = await callGeminiWithFallback(
-      ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"],
+      ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash"],
       {
         contents: [
           {
@@ -48,7 +48,8 @@ Rules:
           responseMimeType: "application/json",
           temperature: 0.1,
         },
-      }
+      },
+      25_000
     );
 
     const parsed = JSON.parse(json?.candidates?.[0]?.content?.parts?.[0]?.text || '{"captions":[]}');
